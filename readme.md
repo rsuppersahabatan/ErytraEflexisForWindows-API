@@ -190,6 +190,34 @@ go build -o bin/erytra-agent.exe ./cmd/agent
 ./bin/erytra-agent.exe -uninstall
 ```
 
+### Token (`PRIMA_TOKEN`)
+
+Token **tidak pernah ditulis di `agent.yaml`** — berkas itu hanya menyebut nama
+variabel environment (`prima.token_env: PRIMA_TOKEN`). Nilainya disimpan di
+environment, sama di kedua sisi (server SIMRS memakai nama `ERYTRA_PRIMA_TOKEN`).
+
+```powershell
+# PC agent — proses biasa (hanya berlaku di jendela itu)
+$env:PRIMA_TOKEN = "rahasia"
+
+# PC agent — Windows Service (butuh PowerShell Administrator; service membaca
+# environment level Machine saat start, jadi service harus di-restart)
+setx /M PRIMA_TOKEN "rahasia"
+Restart-Service ErytraAgent
+
+# server SIMRS — Apache mod_php: tambahkan di dalam <VirtualHost> lalu restart Apache
+SetEnv ERYTRA_PRIMA_TOKEN "rahasia"
+
+# server SIMRS — PHP-FPM: tambahkan di pool www.conf lalu restart php-fpm
+env[ERYTRA_PRIMA_TOKEN] = rahasia
+```
+
+Jangan menaruh token di `.env` SIMRS (berkas itu ikut ter-commit ke git), dan
+jangan pernah men-commit nilainya ke repo ini. Buat rahasia acak, mis.
+`openssl rand -hex 32`. Cek cepat: `GET /api/mesin_utdrs/ping` → `401` berarti
+token server sudah diset dan token klien salah; `503 TOKEN_SERVER_BELUM_DISET`
+berarti env di server belum ada.
+
 ### Endpoint admin
 
 Default `127.0.0.1:8099` (atur di `api.addr`). Bind ke localhost saja — tidak ada autentikasi.
