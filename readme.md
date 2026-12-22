@@ -258,7 +258,7 @@ M3 adalah pembeda antara "script yang jalan" dan "tool yang bisa dipercaya".
 
 | # | Pertanyaan | Menghalangi | Bisa dikerjakan sekarang? |
 |---|---|---|---|
-| 1 | **Kontrak API Prima** — URL, auth, bentuk body, kode respons, dukungan `Idempotency-Key` | Seluruh lapisan sender | **Tidak** — satu-satunya penghalang nyata |
+| 1 | ~~**Kontrak API Prima**~~ — **sudah ada**: `POST http://192.168.132.2/simrs/api/mesin_utdrs/hasil`, header `token`, `Idempotency-Key` didukung, `201` tersimpan / `200` duplikat, `4xx` permanen, `503` ulangi. Kontroler: `simrs/application/controllers/api/mesin_utdrs.php` | — | **Selesai** — diuji lokal dengan agent sungguhan (4 hasil terkirim, duplikat → 200) |
 | 2 | Nilai timeout sebenarnya di Diana Server | Setelan `inbox.delete_deadline` | Ya, sementara pakai 30 s |
 | 3 | Path folder bersama | Isi `inbox.dir` | Ya, dari config |
 | 4 | Template `.pln` yang aktif | Arti tiap komponen hasil | **Sebagian** — payload tetap terkirim, komponen hanya bernama `c0..cN` |

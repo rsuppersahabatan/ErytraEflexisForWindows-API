@@ -40,9 +40,10 @@ spool:
   db_path: "C:\\Erytra\\agent.db"
 
 prima:
-  url: "https://prima.example/api/lab/result"
+  # Endpoint SIMRS: POST api/mesin_utdrs/hasil (satu POST = satu hasil).
+  url: "http://192.168.132.2/simrs/api/mesin_utdrs/hasil"
   method: POST
-  auth_header: "token"          # sesuaikan: token | Authorization
+  auth_header: "token"          # server membaca header "token" (alternatif: Authorization: Bearer)
   token_env: PRIMA_TOKEN        # token dibaca dari environment, bukan dari berkas ini
   timeout: 10s
   idempotency_header: "Idempotency-Key"
