@@ -190,6 +190,14 @@ go build -o bin/erytra-agent.exe ./cmd/agent
 ./bin/erytra-agent.exe -uninstall
 ```
 
+`-install` menyimpan path `-config` secara **absolut** di binPath service, karena
+service Windows berjalan dengan working directory `C:\Windows\System32`. Semua
+path di `agent.yaml` tetap sebaiknya absolut (`C:\Erytra\...`). Cek setelah pasang:
+`Get-Service ErytraAgent` (Status harus `Running`) dan
+`GET http://127.0.0.1:8099/healthz`. Bila `inbox.dir` berupa share jaringan dan
+akun `LocalSystem` tidak punya akses, jalankan service dengan akun yang punya
+akses ke share tersebut.
+
 ### Token (`PRIMA_TOKEN`)
 
 Token **tidak pernah ditulis di `agent.yaml`** — berkas itu hanya menyebut nama

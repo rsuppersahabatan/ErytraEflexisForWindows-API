@@ -74,11 +74,21 @@ func main() {
 	}
 	defer closer()
 
+	// Service Windows dijalankan dengan working directory C:\Windows\System32,
+	// jadi path config harus absolut dan ikut ditulis ke binPath service.
+	// Tanpa ini service membaca "configs\agent.yaml" relatif terhadap System32
+	// lalu mati seketika karena berkasnya tidak ada.
+	absConfig, err := filepath.Abs(*configPath)
+	if err != nil {
+		absConfig = *configPath
+	}
+
 	prg := &program{cfg: cfg, log: logger}
 	svc, err := service.New(prg, &service.Config{
 		Name:        "ErytraAgent",
 		DisplayName: "Erytra Eflexis Agent",
 		Description: "Membaca OUT.dat dari folder bersama Diana Server dan mengirim hasilnya ke service Prima.",
+		Arguments:   []string{"-config", absConfig},
 	})
 	if err != nil {
 		logger.Error("gagal menyiapkan service", "err", err)
