@@ -2,9 +2,9 @@
 
 Agent Windows yang membaca file hasil **Erytra Eflexis** dari folder bersama, lalu mengirim setiap hasil ke **service Prima** lewat HTTP POST.
 
-> **Status: sudah dibangun dan diuji end-to-end.** Semua paket lulus `go test ./...` dan `go vet ./...`. Alur penuh sudah diverifikasi dengan Prima tiruan: `OUT.dat` diklaim dalam **1 ms** sementara `TX_TMP.dat` di folder yang sama tidak tersentuh, 4 hasil terkirim, dan saat Prima dimatikan antrean bertahan lalu **pulih sendiri tanpa intervensi** begitu Prima hidup lagi — tanpa duplikat.
+> **Status: siap dipasang.** Semua paket lulus `go test ./...` dan `go vet ./...`. Alur penuh sudah diverifikasi dengan endpoint SIMRS tiruan lokal: `OUT.dat` diklaim dalam **1 ms** sementara `TX_TMP.dat` di folder yang sama tidak tersentuh, 4 hasil terkirim, duplikat dijawab `200`, dan saat endpoint mati antrean bertahan lalu **pulih sendiri tanpa intervensi** begitu endpoint hidup lagi — tanpa duplikat.
 >
-> Sisa pekerjaan bukan kode, melainkan dua hal yang hanya bisa dipastikan di lapangan: **kontrak API Prima** dan **template `.pln` yang aktif** (lihat [Yang masih terbuka](#yang-masih-terbuka)).
+> Kontrak endpoint produksi sudah pasti: `POST http://192.168.132.2/simrs/api/mesin_utdrs/hasil` (lihat [Kontrak payload ke Prima](#kontrak-payload-ke-prima)). Yang tersisa hanya nilai lapangan yang diisi di `agent.yaml`: **path folder bersama**, **timeout Diana**, dan **template `.pln` aktif** (lihat [Yang masih terbuka](#yang-masih-terbuka)).
 >
 > Latar desain lengkap ada di [`ANALISA.md`](ANALISA.md): analisa 8 repo pendahulu + manual konfigurasi resmi, beserta sembilan aturan yang mengikat.
 
@@ -110,6 +110,22 @@ Kunci idempotency dihitung dari `patient_id|test_code|requested_at` (RFC3339, UT
 
 `components` dipetakan **berdasarkan nama template `.pln`**, bukan urutan kolom; `value_raw` disimpan apa adanya supaya hasil bisa diaudit terhadap file aslinya. `modified: true` diisi begitu ada nilai `M4+`, dan `discrepancy: true` diisi bila ada komponen bernilai `Dis` — plus satu baris `WARN` di log. Keduanya perlu field sendiri karena mesin tetap mengirim `abnormal_flag: "N"`; tanpa itu hasil yang tidak konsisten lolos ke hilir seolah normal.
 
+### Endpoint SIMRS (produksi)
+
+| Hal | Nilai |
+|---|---|
+| URL | `POST http://192.168.132.2/simrs/api/mesin_utdrs/hasil` |
+| Body | satu objek JSON `model.Payload` per request (bukan array) |
+| Auth | header `token: <rahasia>` (server juga menerima `Authorization: Bearer <rahasia>`) |
+| Idempotency | header `Idempotency-Key` = `patient_id\|test_code\|requested_at` (UTC, maks 191 karakter) |
+| Sukses | `201` tersimpan, `200` duplikat / diperbarui / usang — semuanya tidak diulang |
+| Permanen | `400`, `401`, `405`, `413`, `422` — agent menandai `failed_permanent`, tidak mengulang |
+| Sementara | `503`, timeout, gangguan jaringan — agent mengulang dengan backoff |
+| Uji tanpa data | `GET .../api/mesin_utdrs/ping` dengan header `token` → `200 {"status":true}` |
+| Kontrak hidup | `GET .../api/mesin_utdrs/kontrak` (tanpa token, tanpa data) |
+
+`409` sengaja tidak dipakai server: duplikat dijawab `2xx` supaya isi yang berbeda tidak hilang diam-diam. Kontroler ada di `simrs/application/controllers/api/mesin_utdrs.php`; penyimpanan di server memakai SQLite (`ERYTRA_SQLITE_PATH`, default `application/database/mesin_utdrs.sqlite`), tabel dibuat otomatis saat request pertama.
+
 ---
 
 ## Sembilan aturan yang tidak boleh dilanggar
@@ -174,31 +190,34 @@ Contoh konfigurasi lengkap ada di [`configs/agent.example.yaml`](configs/agent.e
 
 ---
 
-## Menjalankan
+## Cara penggunaan
 
-```bash
-go build -o bin/erytra-agent.exe ./cmd/agent
+### 1. Siapkan `agent.yaml`
 
-# coba parser tanpa konfigurasi dan tanpa menyentuh folder bersama
-./bin/erytra-agent.exe -parse testdata/OUT_sample.dat
+Di PC agent, salin contoh lalu sesuaikan nilainya. Semua path sebaiknya absolut.
 
-# jalankan sebagai proses biasa (untuk uji); salin dulu example → agent.yaml
-./bin/erytra-agent.exe -config configs/agent.yaml
-
-# pasang sebagai Windows Service (butuh shell Administrator)
-./bin/erytra-agent.exe -install -config C:\erytra\agent.yaml
-./bin/erytra-agent.exe -uninstall
+```powershell
+mkdir C:\erytra
+copy configs\agent.example.yaml C:\erytra\agent.yaml
+notepad C:\erytra\agent.yaml
 ```
 
-`-install` menyimpan path `-config` secara **absolut** di binPath service, karena
-service Windows berjalan dengan working directory `C:\Windows\System32`. Semua
-path di `agent.yaml` tetap sebaiknya absolut (`C:\Erytra\...`). Cek setelah pasang:
-`Get-Service ErytraAgent` (Status harus `Running`) dan
-`GET http://127.0.0.1:8099/healthz`. Bila `inbox.dir` berupa share jaringan dan
-akun `LocalSystem` tidak punya akses, jalankan service dengan akun yang punya
-akses ke share tersebut.
+| Field | Diisi apa | Catatan |
+|---|---|---|
+| `machine.serial` | serial mesin, mis. `059-000-1027` | dikirim sebagai `machine`; harus cocok dengan `ERYTRA_MESIN_SERIAL` di server bila env itu diset |
+| `inbox.dir` | folder bersama Diana Server | lokal (`C:\Erytra\share`) atau share (`\\server\lis-share`); **wajib diisi** |
+| `inbox.filename` | `OUT.dat` | jangan `*.dat` — `TX_TMP.dat` ada di folder yang sama |
+| `inbox.claim` | `rename` | pakai `copy_verify_delete` hanya bila share menolak rename |
+| `inbox.delete_deadline` | timeout Diana Server, mis. `30s` | alarm `/healthz` + batas berkas kosong boleh dibiarkan |
+| `encoding` | `utf-8` atau `windows-1252` | samakan dengan LIS Encoding di Diana Server |
+| `spool.*`, `log.file` | folder lokal, mis. `C:\Erytra\...` | **`log.file` wajib diisi** untuk service — stdout service tidak terlihat |
+| `prima.url` | `http://192.168.132.2/simrs/api/mesin_utdrs/hasil` | sudah benar di contoh |
+| `prima.auth_header` / `prima.token_env` | `token` / `PRIMA_TOKEN` | nama env; nilainya **tidak** ditulis di YAML |
+| `templates` | template `.pln` aktif (Listas.exe → Templates) | tanpa ini komponen hanya bernama `c0..cN` |
 
-### Token (`PRIMA_TOKEN`)
+Struktur folder yang disarankan di PC agent: `C:\erytra\{agent.yaml, spool, archive, error, logs, agent.db}` — semua folder dan database dibuat otomatis, hanya `agent.yaml` yang disiapkan manual.
+
+### 2. Set token (`PRIMA_TOKEN`)
 
 Token **tidak pernah ditulis di `agent.yaml`** — berkas itu hanya menyebut nama
 variabel environment (`prima.token_env: PRIMA_TOKEN`). Nilainya disimpan di
@@ -226,7 +245,111 @@ jangan pernah men-commit nilainya ke repo ini. Buat rahasia acak, mis.
 token server sudah diset dan token klien salah; `503 TOKEN_SERVER_BELUM_DISET`
 berarti env di server belum ada.
 
-### Endpoint admin
+### 3. Build (mesin dev) lalu salin ke PC agent
+
+```powershell
+go build -trimpath -ldflags "-s -w" -o bin\erytra-agent.exe .\cmd\agent
+```
+
+Salin `bin\erytra-agent.exe` dan `agent.yaml` ke `C:\erytra\` di PC agent. PC agent tidak perlu Go.
+
+### 4. Uji sebelum dipasang sebagai service
+
+```powershell
+# parser saja — tidak menyentuh folder bersama maupun jaringan
+.\erytra-agent.exe -parse testdata\OUT_sample.dat
+
+# jalankan sebagai proses biasa
+$env:PRIMA_TOKEN = "rahasia"
+.\erytra-agent.exe -config C:\erytra\agent.yaml
+```
+
+Di jendela lain, cek kesehatan dan uji kirim dengan berkas contoh:
+
+```powershell
+curl http://127.0.0.1:8099/healthz
+copy testdata\OUT_sample.dat C:\Erytra\share\OUT.dat
+curl http://127.0.0.1:8099/healthz   # queue.sent bertambah, folder inbox kosong
+```
+
+Hentikan dengan `Ctrl+C`. Kalau `status` `ok` dan `sent` bertambah, lanjut ke pemasangan service. Uji juga saat endpoint dimatikan: `pending` naik, lalu kembali `0` sendiri begitu endpoint hidup — tanpa duplikat.
+
+### 5. Pasang sebagai Windows Service
+
+Buka PowerShell **Administrator**:
+
+```powershell
+cd C:\erytra
+setx /M PRIMA_TOKEN "rahasia"
+.\erytra-agent.exe -install -config C:\erytra\agent.yaml
+Get-Service ErytraAgent
+```
+
+- `-install` menyimpan path `-config` secara **absolut** di binPath service, karena service Windows berjalan dengan working directory `C:\Windows\System32`.
+- Service didaftarkan auto-start (naik sendiri setelah reboot).
+- `setx /M` menulis env level Machine; bila dilakukan **setelah** service terpasang, jalankan `Restart-Service ErytraAgent` agar token terbaca.
+- Bila `inbox.dir` berupa share jaringan dan akun `LocalSystem` tidak punya akses, jalankan service dengan akun yang punya akses ke share tersebut.
+
+### 6. Verifikasi setelah terpasang
+
+```powershell
+Get-Service ErytraAgent                              # Status: Running
+curl http://127.0.0.1:8099/healthz                   # status: ok
+curl http://127.0.0.1:8099/api/outbox?limit=20       # antrean + error terakhir
+Get-Content C:\erytra\logs\agent.log -Tail 20        # log JSON
+```
+
+| Lokasi | Isi |
+|---|---|
+| `C:\erytra\spool\` | berkas yang sedang diproses (harus cepat kosong) |
+| `C:\erytra\archive\YYYY-MM-DD\` | salinan berkas yang sudah diproses dan terkirim |
+| `C:\erytra\error\YYYY-MM-DD\` | berkas gagal parse/validasi + `.reason.txt` |
+| `C:\erytra\agent.db` | outbox SQLite — **jangan dihapus**; sumber antrean retry |
+| `C:\erytra\logs\agent.log` | log operasional |
+
+### 7. Operasi harian
+
+- **Pantau `/healthz`**: `status` harus `ok`. `degraded` muncul bila ada `failed_permanent`, item `stuck`, atau `last_claim_ms` melewati `delete_deadline`.
+- **Item `failed_permanent`** (mis. `401` karena token salah, `422` karena field tidak valid): perbaiki penyebabnya (token di env / config), restart service bila perlu, lalu jadwalkan ulang item:
+  ```powershell
+  curl -X POST http://127.0.0.1:8099/api/retry/12
+  ```
+- **Kirim ulang semua item dari satu berkas** (pakai hash dari `/api/outbox`):
+  ```powershell
+  curl -X POST http://127.0.0.1:8099/api/requeue-file/981a55bf1991
+  ```
+- **Item `stuck`** (sudah dicoba lebih dari `retry.max_attempts`): tetap diulang otomatis, tidak pernah dibuang; hanya perlu perhatian operator.
+- **Berkas di `error/`**: periksa `*.reason.txt`; perbaiki berkas/config lalu salin ulang ke folder bersama bila perlu.
+
+### 8. Upgrade dan uninstall
+
+```powershell
+# upgrade binary di tempat (config & service tidak berubah)
+Stop-Service ErytraAgent
+copy /Y erytra-agent-baru.exe C:\erytra\erytra-agent.exe
+Start-Service ErytraAgent
+
+# lepas service (PowerShell Administrator)
+.\erytra-agent.exe -uninstall
+```
+
+Hapus manual `C:\erytra\` hanya bila data antrean memang sudah tidak dibutuhkan.
+
+### 9. Troubleshooting
+
+| Gejala | Penyebab | Tindakan |
+|---|---|---|
+| Service langsung berhenti, log menyebut `baca config` | path config tidak ditemukan | cek `sc qc ErytraAgent` (harus memuat `-config C:\erytra\agent.yaml`), lalu `-install` ulang |
+| `401 TOKEN_TIDAK_VALID` / `failed_permanent` | `PRIMA_TOKEN` beda dengan `ERYTRA_PRIMA_TOKEN` di server | samakan, `Restart-Service ErytraAgent`, lalu `POST /api/retry/{id}` |
+| `503 TOKEN_SERVER_BELUM_DISET` | env server belum diset | set `ERYTRA_PRIMA_TOKEN` di vhost / pool PHP-FPM, restart web server |
+| `503 DB_GAGAL` | `pdo_sqlite` tidak aktif atau folder DB tidak bisa ditulis | aktifkan ekstensi, cek izin tulis `ERYTRA_SQLITE_PATH` |
+| `422 VALIDASI_GAGAL` | field wajib kosong/format salah, mis. `machine.serial` belum diisi | lihat `errors` di `/api/outbox`, perbaiki config, requeue |
+| `stuck` naik terus | endpoint mati / jaringan putus | data aman di outbox; pulih sendiri saat endpoint hidup |
+| Berkas menumpuk di `error/` | parse ASTM gagal / pesan tidak lengkap (`L\|1\|N` tidak ada) | lihat `.reason.txt`, cocokkan dengan berkas asli mesin |
+| `OUT.dat` 0 byte tidak segera hilang | ditahan sampai `delete_deadline` | normal; setelah itu dipindahkan agar folder bersih |
+| `/healthz` tidak bisa diakses | `api.addr` bentrok / service mati | cek `Get-Service ErytraAgent` dan log |
+
+### 10. Endpoint admin
 
 Default `127.0.0.1:8099` (atur di `api.addr`). Bind ke localhost saja — tidak ada autentikasi.
 
@@ -237,7 +360,7 @@ Default `127.0.0.1:8099` (atur di `api.addr`). Bind ke localhost saja — tidak 
 | `POST /api/retry/{id}` | jadwalkan ulang satu item (mis. setelah `failed_permanent` diperbaiki) |
 | `POST /api/requeue-file/{hash}` | kirim ulang semua item dari satu file |
 
-### Membaca `/healthz`
+### 11. Membaca `/healthz`
 
 ```json
 {
