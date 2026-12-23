@@ -166,7 +166,7 @@ func (p *program) run(ctx context.Context) {
 	}
 	defer st.Close()
 
-	reg := parser.NewRegistry(cfg.Templates, cfg.Machine.Serial, cfg.Location())
+	reg := parser.NewRegistry(cfg.Templates, cfg.Machine.Serial, cfg.Location()).WithExtractions(cfg.Extractions)
 	proc := pipeline.New(cfg, st, reg, log)
 
 	state := &api.State{
@@ -258,7 +258,7 @@ func runParse(configPath, file string) error {
 		return err
 	}
 
-	reg := parser.NewRegistry(cfg.Templates, cfg.Machine.Serial, cfg.Location())
+	reg := parser.NewRegistry(cfg.Templates, cfg.Machine.Serial, cfg.Location()).WithExtractions(cfg.Extractions)
 	envs := reg.Map(msg, filepath.Base(file), time.Now())
 
 	fmt.Printf("file        : %s\n", filepath.Base(file))

@@ -50,15 +50,20 @@ func (r Record) Field(i int) string {
 
 // Result adalah satu baris hasil (record R).
 type Result struct {
-	TestCode     string
-	Template     string
-	Value        string
-	Components   []string
-	AbnormalFlag string
-	Status       string
-	Operator     string
-	StartedAt    *time.Time
-	CompletedAt  *time.Time
+	TestCode   string
+	Template   string
+	Value      string
+	Components []string
+	// ComponentNames adalah nama tiap komponen dari field R-4, mis.
+	// "A.GD^B.GD^...^IA". Erytra menaruhnya di posisi field "units" ASTM;
+	// urutannya sejajar dengan Components dan dipakai sebagai nama komponen
+	// bila registry template tidak mendefinisikannya.
+	ComponentNames []string
+	AbnormalFlag   string
+	Status         string
+	Operator       string
+	StartedAt      *time.Time
+	CompletedAt    *time.Time
 }
 
 // Order adalah satu permintaan pemeriksaan (record O) beserta hasil-hasilnya.
@@ -228,13 +233,14 @@ func parseResult(rec Record, comp byte) Result {
 	code, tpl := testIdentity(rec.Field(2), comp)
 	value := rec.Field(3)
 	r := Result{
-		TestCode:     code,
-		Template:     tpl,
-		Value:        value,
-		Components:   splitComponents(value, comp),
-		AbnormalFlag: strings.TrimSpace(rec.Field(6)),
-		Status:       strings.TrimSpace(rec.Field(8)),
-		Operator:     strings.TrimSpace(rec.Field(10)),
+		TestCode:       code,
+		Template:       tpl,
+		Value:          value,
+		Components:     splitComponents(value, comp),
+		ComponentNames: splitComponents(rec.Field(4), comp),
+		AbnormalFlag:   strings.TrimSpace(rec.Field(6)),
+		Status:         strings.TrimSpace(rec.Field(8)),
+		Operator:       strings.TrimSpace(rec.Field(10)),
 	}
 	if ts, err := ParseTimestamp(rec.Field(11)); err == nil {
 		r.StartedAt = &ts

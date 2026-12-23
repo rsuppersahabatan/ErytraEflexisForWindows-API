@@ -108,7 +108,9 @@ Bentuk JSON-nya didefinisikan di [`internal/model/model.go`](internal/model/mode
 
 Kunci idempotency dihitung dari `patient_id|test_code|requested_at` (RFC3339, UTC) dan dikirim sebagai header `Idempotency-Key`. Kunci yang sama disimpan `UNIQUE` di outbox, jadi duplikat tertahan di kedua sisi — termasuk saat mesin mengekspor ulang rentang tanggal yang sama.
 
-`components` dipetakan **berdasarkan nama template `.pln`**, bukan urutan kolom; `value_raw` disimpan apa adanya supaya hasil bisa diaudit terhadap file aslinya. `modified: true` diisi begitu ada nilai `M4+`, dan `discrepancy: true` diisi bila ada komponen bernilai `Dis` — plus satu baris `WARN` di log. Keduanya perlu field sendiri karena mesin tetap mengirim `abnormal_flag: "N"`; tanpa itu hasil yang tidak konsisten lolos ke hilir seolah normal.
+`components` dipetakan **berdasarkan nama template `.pln`**, bukan urutan kolom; bila template tidak mendaftarkan komponen, dipakai nama yang dikirim mesin di field R-4 (mis. `A.GD^B.GD^...^IA`), dan baru terakhir jatuh ke `c0..cN`. `value_raw` disimpan apa adanya supaya hasil bisa diaudit terhadap file aslinya. `modified: true` diisi begitu ada nilai `M4+`, dan `discrepancy: true` diisi bila ada komponen bernilai `Dis` — plus satu baris `WARN` di log. Keduanya perlu field sendiri karena mesin tetap mengirim `abnormal_flag: "N"`; tanpa itu hasil yang tidak konsisten lolos ke hilir seolah normal.
+
+Kartu gabungan `Erytra.pln` selalu mengirim 18 slot (13 golongan darah + 5 screening antibodi), terisi atau kosong. Karena itu aturan ambil data per kode tes ada di `extractions` (config, bukan kode): `components` memilih komponen yang dikirim, `result` menunjuk komponen yang mengisi `interpretation`. Contoh di `configs/agent.example.yaml`: `DGW09P.gru` → 8 lubang golongan darah + hasil turunan (`Rh`, `Bloodgroup`), `DGW11E.gru` → 3 lubang SAB + `IA C` (`Neg`/`Pos`). `value_raw` tetap utuh.
 
 ### Endpoint SIMRS (produksi)
 
@@ -213,7 +215,8 @@ notepad C:\erytra\agent.yaml
 | `spool.*`, `log.file` | folder lokal, mis. `C:\Erytra\...` | **`log.file` wajib diisi** untuk service — stdout service tidak terlihat |
 | `prima.url` | `http://192.168.132.2/simrs/api/mesin_utdrs/hasil` | sudah benar di contoh |
 | `prima.auth_header` / `prima.token_env` | `token` / `PRIMA_TOKEN` | nama env; nilainya **tidak** ditulis di YAML |
-| `templates` | template `.pln` aktif (Listas.exe → Templates) | tanpa ini komponen hanya bernama `c0..cN` |
+| `templates` | template `.pln` aktif (Listas.exe → Templates) | `components: []` = pakai nama komponen dari berkas (R-4); tanpa keduanya komponen hanya bernama `c0..cN` |
+| `extractions` | aturan ambil data per `test_code` | mis. `DGW09P.gru` → golongan darah, `DGW11E.gru` → SAB; `components` + `result` |
 
 Struktur folder yang disarankan di PC agent: `C:\erytra\{agent.yaml, spool, archive, error, logs, agent.db}` — semua folder dan database dibuat otomatis, hanya `agent.yaml` yang disiapkan manual.
 

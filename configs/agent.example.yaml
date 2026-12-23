@@ -55,14 +55,15 @@ prima:
     treat_409_as_success: true  # 409 = sudah ada di Prima, anggap sukses
 
 # Arti komponen hasil per template .pln (Configuration Guide hal. 115-118).
-# Tanpa nama, komponen hanya diberi nama c0, c1, ... — payload tetap lengkap.
-# WAJIB disesuaikan dengan template yang benar-benar dipakai lab:
-# nama field di sini harus diambil dari Listas.exe → Templates, bukan ditebak.
+# Bila components kosong, nama komponen diambil dari berkas (field R-4), mis.
+# A.GD^B.GD^...^IA. Tanpa keduanya, komponen hanya diberi nama c0, c1, ...
 templates:
-  # Template generik pada berkas contoh (9 field, 8 komponen).
+  # Template gabungan 18 slot (13 golongan darah + 5 screening antibodi).
+  # Nama tiap slot sudah dikirim mesin di R-4, jadi tidak perlu diulang di sini.
+  # Tanpa interpretation_index, hasil = komponen tidak kosong terakhir;
+  # aturan `extractions` di bawah menunjuk komponen hasil secara eksplisit.
   "Erytra.pln":
     components: []
-    interpretation_index: 6
   # 11 komponen: A.GD, B.GD, AB.GD, D.RH, D'.RH, CTL.HM, A1.GI, B.GI, Dir Gr, Rh, Rev Gr
   "ABO2D.pln":
     components: [A.GD, B.GD, AB.GD, D.RH, "D'.RH", CTL.HM, A1.GI, B.GI, "Dir Gr", Rh, "Rev Gr"]
@@ -70,6 +71,19 @@ templates:
   "3 Screen(AHG).pln":
     components: [I, II, III, "IA C", IA]
     interpretation_index: 3
+
+# Aturan ambil data per kode tes (kunci = test_code pada record O/R).
+# components = komponen yang dikirim di payload; result = komponen yang menjadi
+# hasil akhir (mengisi `interpretation`). value_raw tetap utuh untuk audit.
+extractions:
+  # Golongan darah: 8 lubang kartu + hasil turunan.
+  "DGW09P.gru":
+    components: [A.GD, B.GD, AB.GD, D.RH, "D'.RH", CTL.HM, A1.GI, B.GI, "Dir Gr", "Rev Gr", Rh, Bloodgroup]
+    result: Bloodgroup
+  # Antibody screening (SAB): 3 lubang + interpretasi Neg/Pos.
+  "DGW11E.gru":
+    components: [I.IAC, II.IAC, III.IAC, "IA C"]
+    result: "IA C"
 
 api:
   addr: "127.0.0.1:8099"

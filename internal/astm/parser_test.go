@@ -95,6 +95,12 @@ func TestParseResultFields(t *testing.T) {
 	if got, want := first.Components[6], "B"; got != want {
 		t.Errorf("Components[6] = %q, want %q", got, want)
 	}
+	if got, want := len(first.ComponentNames), 8; got != want {
+		t.Errorf("len(ComponentNames) = %d, want %d", got, want)
+	}
+	if got, want := first.ComponentNames[6], "Bloodgroup"; got != want {
+		t.Errorf("ComponentNames[6] = %q, want %q", got, want)
+	}
 }
 
 // Order yang dibatalkan (status X) tetap terbaca, walau tanpa hasil.

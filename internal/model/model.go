@@ -5,14 +5,17 @@ import "time"
 
 // Result adalah satu hasil pemeriksaan hasil normalisasi dari record ASTM.
 type Result struct {
-	Machine        string
-	PatientID      string
-	TestCode       string
-	Template       string
-	RequestedAt    time.Time
-	CompletedAt    *time.Time
-	ValueRaw       string
-	Components     []string
+	Machine     string
+	PatientID   string
+	TestCode    string
+	Template    string
+	RequestedAt time.Time
+	CompletedAt *time.Time
+	ValueRaw    string
+	Components  []string
+	// ComponentNames adalah nama komponen dari berkas (R-4), sejajar dengan
+	// Components. Dipakai bila registry template tidak memberi nama.
+	ComponentNames []string
 	Interpretation string
 	Modified       bool
 	// Discrepancy menandai hasil yang tidak konsisten (nilai "Dis").

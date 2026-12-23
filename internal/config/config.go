@@ -38,15 +38,16 @@ func (d Duration) D() time.Duration { return time.Duration(d) }
 
 // Config adalah akar konfigurasi.
 type Config struct {
-	Machine   Machine                    `yaml:"machine"`
-	Timezone  string                     `yaml:"timezone"`
-	Inbox     Inbox                      `yaml:"inbox"`
-	Encoding  string                     `yaml:"encoding"`
-	Spool     Spool                      `yaml:"spool"`
-	Prima     Prima                      `yaml:"prima"`
-	Templates map[string]parser.Template `yaml:"templates"`
-	API       API                        `yaml:"api"`
-	Log       Log                        `yaml:"log"`
+	Machine     Machine                      `yaml:"machine"`
+	Timezone    string                       `yaml:"timezone"`
+	Inbox       Inbox                        `yaml:"inbox"`
+	Encoding    string                       `yaml:"encoding"`
+	Spool       Spool                        `yaml:"spool"`
+	Prima       Prima                        `yaml:"prima"`
+	Templates   map[string]parser.Template   `yaml:"templates"`
+	Extractions map[string]parser.Extraction `yaml:"extractions"`
+	API         API                          `yaml:"api"`
+	Log         Log                          `yaml:"log"`
 
 	// Path berkas asal, untuk logging.
 	Path string `yaml:"-"`

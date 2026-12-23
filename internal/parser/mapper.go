@@ -25,9 +25,23 @@ type Template struct {
 
 // Registry menyimpan template yang dikenal beserta identitas mesin.
 type Registry struct {
-	templates map[string]Template
-	machine   string
-	loc       *time.Location
+	templates   map[string]Template
+	extractions map[string]Extraction
+	machine     string
+	loc         *time.Location
+}
+
+// Extraction menentukan komponen yang diambil untuk satu kode tes, mis.
+// DGW09P.gru hanya golongan darah atau DGW11E.gru hanya screening antibodi.
+// Namanya mengacu ke nama komponen hasil pemetaan (dari template atau R-4).
+type Extraction struct {
+	// Components adalah nama komponen yang dipertahankan di payload. Kosong
+	// berarti semua komponen dikirim.
+	Components []string `yaml:"components"`
+	// Result menunjuk komponen yang menjadi hasil akhir (mis. Bloodgroup atau
+	// "IA C"). Bila kosong, dipakai interpretasi bawaan (komponen tidak kosong
+	// terakhir).
+	Result string `yaml:"result"`
 }
 
 // NewRegistry membuat registry dari konfigurasi.
@@ -40,6 +54,20 @@ func NewRegistry(templates map[string]Template, machine string, loc *time.Locati
 		normalized[normalizeName(k)] = v
 	}
 	return &Registry{templates: normalized, machine: machine, loc: loc}
+}
+
+// WithExtractions memasang aturan ambil data per kode tes. Kunci dinormalkan
+// seperti nama template (trim + lowercase).
+func (r *Registry) WithExtractions(rules map[string]Extraction) *Registry {
+	if len(rules) == 0 {
+		return r
+	}
+	normalized := make(map[string]Extraction, len(rules))
+	for k, v := range rules {
+		normalized[normalizeName(k)] = v
+	}
+	r.extractions = normalized
+	return r
 }
 
 func normalizeName(s string) string {
@@ -85,6 +113,17 @@ func (r *Registry) Map(msg *astm.Message, sourceFile string, receivedAt time.Tim
 			}
 
 			tpl, known := r.lookup(tplName)
+			rule, hasRule := r.extractionFor(code)
+			interp := interpretation(res.Components, tpl, known)
+			if hasRule && strings.TrimSpace(rule.Result) != "" {
+				// Hasil akhir diambil dari komponen yang ditunjuk aturan, bukan
+				// komponen tidak kosong terakhir: pada kartu gabungan Erytra
+				// urutan komponen sama untuk semua tes, jadi "terakhir" tidak
+				// selalu berarti hasil.
+				if v := strings.TrimSpace(componentMap(res.Components, res.ComponentNames, tpl, known)[rule.Result]); v != "" {
+					interp = v
+				}
+			}
 			result := model.Result{
 				Machine:        r.machine,
 				PatientID:      pid,
@@ -94,7 +133,8 @@ func (r *Registry) Map(msg *astm.Message, sourceFile string, receivedAt time.Tim
 				CompletedAt:    localize(res.CompletedAt, r.loc),
 				ValueRaw:       res.Value,
 				Components:     res.Components,
-				Interpretation: interpretation(res.Components, tpl, known),
+				ComponentNames: res.ComponentNames,
+				Interpretation: interp,
 				Modified:       isModified(res.Components),
 				Discrepancy:    isDiscrepancy(res.Components),
 				AbnormalFlag:   res.AbnormalFlag,
@@ -106,7 +146,7 @@ func (r *Registry) Map(msg *astm.Message, sourceFile string, receivedAt time.Tim
 
 			out = append(out, model.Envelope{
 				Result:  result,
-				Payload: BuildPayload(result, tpl, known, sourceFile, receivedAt, r.loc),
+				Payload: BuildPayload(result, tpl, known, rule, hasRule, sourceFile, receivedAt, r.loc),
 			})
 		}
 	}
@@ -119,6 +159,43 @@ func (r *Registry) lookup(name string) (Template, bool) {
 	}
 	tpl, ok := r.templates[normalizeName(name)]
 	return tpl, ok
+}
+
+func (r *Registry) extractionFor(testCode string) (Extraction, bool) {
+	if testCode == "" || len(r.extractions) == 0 {
+		return Extraction{}, false
+	}
+	rule, ok := r.extractions[normalizeName(testCode)]
+	return rule, ok
+}
+
+// componentMap memberi nama tiap komponen hasil. Urutan sumber nama:
+// template di config (bila diisi), lalu nama komponen dari berkas (R-4),
+// terakhir c0..cN supaya payload tidak pernah kehilangan data.
+func componentMap(values, names []string, tpl Template, known bool) map[string]string {
+	components := make(map[string]string, len(values))
+	for i, v := range values {
+		name := "c" + strconv.Itoa(i)
+		switch {
+		case known && i < len(tpl.Components) && strings.TrimSpace(tpl.Components[i]) != "":
+			name = tpl.Components[i]
+		case i < len(names) && strings.TrimSpace(names[i]) != "":
+			name = names[i]
+		}
+		components[name] = v
+	}
+	return components
+}
+
+// filterComponents mempertahankan hanya komponen yang disebut aturan.
+func filterComponents(all map[string]string, keep []string) map[string]string {
+	out := make(map[string]string, len(keep))
+	for _, name := range keep {
+		if v, ok := all[name]; ok {
+			out[name] = v
+		}
+	}
+	return out
 }
 
 func localize(t *time.Time, loc *time.Location) *time.Time {
@@ -179,14 +256,10 @@ func isDiscrepancy(components []string) bool {
 }
 
 // BuildPayload menyusun JSON yang dikirim ke Prima.
-func BuildPayload(res model.Result, tpl Template, known bool, sourceFile string, receivedAt time.Time, loc *time.Location) model.Payload {
-	components := make(map[string]string, len(res.Components))
-	for i, v := range res.Components {
-		name := "c" + strconv.Itoa(i)
-		if known && i < len(tpl.Components) && strings.TrimSpace(tpl.Components[i]) != "" {
-			name = tpl.Components[i]
-		}
-		components[name] = v
+func BuildPayload(res model.Result, tpl Template, known bool, rule Extraction, hasRule bool, sourceFile string, receivedAt time.Time, loc *time.Location) model.Payload {
+	components := componentMap(res.Components, res.ComponentNames, tpl, known)
+	if hasRule && len(rule.Components) > 0 {
+		components = filterComponents(components, rule.Components)
 	}
 
 	p := model.Payload{
